@@ -291,6 +291,14 @@ func Consume(r io.Reader, fifo string, pid uint32, client string, raw bool) erro
 			} else {
 				fmt.Println(string(decoded.Message))
 			}
+			if commit, err := protocol.CommitEncode(
+				protocol.TypeCommit, pid, client, decoded.Offset+1); err != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  err.Error()}
+			} else {
+				SendRequest(fifo, commit)
+			}
 		case <-sigCh:
 			return disconnect(fifo, pid, client)
 		}
