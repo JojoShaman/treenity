@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 	"treenity/protocol"
@@ -15,6 +16,11 @@ type Msg struct {
 	Key   string
 	Value string
 	Error error
+}
+
+type Payload struct {
+	Offset  uint32
+	Message string
 }
 
 func WaitReply(r io.Reader) error {
@@ -98,5 +104,64 @@ func waitResponse(r io.Reader, ch chan protocol.Response) {
 			return
 		}
 		ch <- rep
+	}
+}
+
+func decodeMessage(payload []byte) (Payload, error) {
+	r := protocol.Reader{Body: payload}
+	offset := r.ReadUint32()
+	key := r.ReadString()
+	value := r.ReadString()
+	if r.Err != nil {
+		return Payload{}, &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  r.Err.Error()}
+	}
+	return Payload{
+		Offset:  offset,
+		Message: strings.Join([]string{key, value}, ":")}, nil
+}
+
+func disconnect(fifo string, pid uint32, client string) error {
+	sentinel, err := protocol.DisconnectEncode(
+		protocol.TypeDisconnect, pid, client)
+	if err != nil {
+		return &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  err.Error()}
+	}
+	if err := SendRequest(fifo, sentinel); err != nil {
+		return err
+	}
+	return &protocol.ExitError{
+		Code: int(protocol.StatusOK),
+		Msg:  "\ninterrupted"}
+}
+
+func Consume(r io.Reader, fifo string, pid uint32, client string, raw bool) error {
+	msgCh := make(chan protocol.Response, 16)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go waitResponse(r, msgCh)
+	for {
+		select {
+		case msg, ok := <-msgCh:
+			if !ok {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusIPC),
+					Msg:  "\nserver not responding"}
+			}
+			decoded, err := decodeMessage(msg.Payload)
+			if err != nil {
+				return err
+			}
+			if raw == true {
+				os.Stdout.Write(msg.Payload)
+			} else {
+				fmt.Println(string(decoded.Message))
+			}
+		case <-sigCh:
+			return disconnect(fifo, pid, client)
+		}
 	}
 }
