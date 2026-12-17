@@ -17,6 +17,8 @@ func HandleRequest(
 		handleProduce(r, s)
 	case protocol.SubscribeReq:
 		handleSubscribe(r, s)
+	case protocol.CommitReq:
+		handleCommit(r, s)
 	case protocol.ListReq:
 		handleList(r, s)
 	case protocol.InfoReq:
@@ -179,4 +181,39 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 		SubscribeReq: r, client: client, consumer: newConsumer}
 	Reply(r.PID, int(protocol.StatusOK),
 		fmt.Sprintf("subscribed to %s", topicName))
+}
+
+func handleCommit(r protocol.CommitReq, s *Server) {
+	s.mu.Lock()
+	client := s.clients.Get(r.Client)
+	if client == nil {
+		s.mu.Unlock()
+		fmt.Fprintln(os.Stderr, "client not found")
+		return
+	}
+	t := s.topics[client.Topic]
+	consumer := client.Consumer
+	s.mu.Unlock()
+	if t == nil {
+		fmt.Fprintln(os.Stderr, "topic not found")
+		return
+	}
+
+	t.mu.RLock()
+	storageLength := uint32(len(t.storage))
+	t.mu.RUnlock()
+
+	s.mu.Lock()
+	if r.Offset > client.Offset {
+		client.Offset = r.Offset
+	}
+	offset := client.Offset
+	s.mu.Unlock()
+
+	if offset < storageLength {
+		select {
+		case consumer.notify <- struct{}{}:
+		default:
+		}
+	}
 }
