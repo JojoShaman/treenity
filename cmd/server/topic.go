@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"treenity/protocol"
 )
 
@@ -50,6 +51,7 @@ func (t *Topic) run(s *Server) {
 			}
 		case subscribeMsg:
 			t.filter.Insert(r.consumer.prefix, r.consumer)
+			s.wg.Add(1)
 			go func() {
 				if err := deliver(r.consumer, r.client, t, s); err != nil {
 					fmt.Fprintln(os.Stderr, err.Error())
@@ -77,7 +79,25 @@ func (t *Topic) nextMatch(from int, prefix string) (Message, int, bool) {
 	return Message{}, 0, false
 }
 
+func waitCommit(s *Server, client *ClientMeta, next int) {
+	deadline := time.After(5 * time.Second)
+	for {
+		s.mu.RLock()
+		committed := int(client.Offset)
+		s.mu.RUnlock()
+		if committed >= next {
+			return
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-deadline:
+			return
+		}
+	}
+}
+
 func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
+	defer s.wg.Done()
 	f, err := os.OpenFile(c.fifo, os.O_RDWR, 0666)
 	if err != nil {
 		return err
@@ -106,6 +126,11 @@ func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 			flush()
 		case <-c.done:
 			return nil
+		case <-s.quit:
+			flush()
+			waitCommit(s, client, next)
+			sendShutdown(f)
+			return nil
 		}
 	}
 }
@@ -129,6 +154,17 @@ func sendMessage(key string, value string, f *os.File, offset uint32) {
 	binary.LittleEndian.PutUint32(buff[pos:], uint32(valLen))
 	pos += 4
 	copy(buff[pos:], []byte(value))
+	if _, err := f.Write(buff); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+	}
+}
+
+func sendShutdown(f *os.File) {
+	buff := make([]byte, 5)
+	pos := 0
+	buff[pos] = protocol.StatusShutdown
+	pos += 1
+	binary.LittleEndian.PutUint32(buff[pos:], 0)
 	if _, err := f.Write(buff); err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 	}
