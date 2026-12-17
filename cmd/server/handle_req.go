@@ -28,8 +28,18 @@ func HandleRequest(
 		handleDisconnect(r, s)
 	case protocol.CheckReq:
 		handleCheck(r, s)
+	case protocol.HeartbeatReq:
+		handleHeartbeat(r, s)
 	default:
 	}
+}
+
+func handleHeartbeat(r protocol.HeartbeatReq, s *Server) {
+	s.mu.Lock()
+	if c := s.clients.Get(r.Client); c != nil {
+		c.LastSeen = time.Now()
+	}
+	s.mu.Unlock()
 }
 
 func handleCheck(r protocol.CheckReq, s *Server) {
