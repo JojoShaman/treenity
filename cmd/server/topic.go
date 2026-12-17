@@ -83,15 +83,27 @@ func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 		return err
 	}
 	defer f.Close()
-	for {
-		select {
-		case <-c.notify:
+	next := 0
+	flush := func() {
+		for {
 			s.mu.RLock()
 			start := int(client.Offset)
 			s.mu.RUnlock()
-			if m, i, found := t.nextMatch(start, c.prefix); found {
-				sendMessage(m.key, m.value, f, uint32(i))
+			if next > start {
+				start = next
 			}
+			m, i, found := t.nextMatch(start, c.prefix)
+			if !found {
+				return
+			}
+			sendMessage(m.key, m.value, f, uint32(i))
+			next = i + 1
+		}
+	}
+	for {
+		select {
+		case <-c.notify:
+			flush()
 		case <-c.done:
 			return nil
 		}
