@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +24,78 @@ type Payload struct {
 	Message string
 }
 
-func WaitReply(r io.Reader) error {
+func processInput(text string) Msg {
+	before, after, sep := strings.Cut(text, ":")
+	if !sep {
+		return Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  "\nwrong input format, exptected: key:value"}}
+	}
+	return Msg{Key: before, Value: after, Error: nil}
+}
+
+func textMode(ch chan Msg) {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		if m := processInput(scanner.Text()); m.Error != nil {
+			ch <- m
+			return
+		} else {
+			ch <- m
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		ch <- Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  err.Error()}}
+	}
+	close(ch)
+}
+
+func Produce(fifo string, pid uint32, topic string) error {
+	if topic == "" {
+		return &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  "no topic was given"}
+	}
+	produceCh := make(chan Msg, 1)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go textMode(produceCh)
+	for {
+		select {
+		case publish, ok := <-produceCh:
+			if !ok {
+				return nil
+			}
+			if publish.Error != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  publish.Error.Error()}
+			}
+			if message, err := protocol.ProduceEncode(
+				protocol.TypeProduce,
+				pid, topic,
+				publish.Key,
+				publish.Value); err != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  err.Error()}
+			} else {
+				if err := SendRequest(fifo, message); err != nil {
+					return err
+				}
+			}
+
+		case <-sigCh:
+			return &protocol.ExitError{
+				Code: int(protocol.StatusOK),
+				Msg:  "\ninterrupted"}
+		}
+	}
+}
+
+func WaitReply(r io.Reader, show bool) error {
 	repCh := make(chan protocol.Response, 1)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
@@ -45,7 +117,9 @@ func WaitReply(r io.Reader) error {
 				Code: int(rep.Status),
 				Msg:  string(rep.Payload)}
 		}
-		fmt.Print(string(rep.Payload))
+		if show {
+			fmt.Print(string(rep.Payload))
+		}
 		return nil
 	case <-sigCh:
 		return &protocol.ExitError{
