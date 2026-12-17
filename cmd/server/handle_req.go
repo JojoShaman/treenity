@@ -73,6 +73,12 @@ func handleCreate(
 
 func handleProduce(
 	r protocol.ProduceReq, s *Server) {
+	if len(r.Key)+len(r.Value) > protocol.MaxMessageSize {
+		Reply(r.PID,
+			int(protocol.StatusClient),
+			"message size too big")
+		return
+	}
 	s.mu.Lock()
 	t, exists := s.topics[r.Topic]
 	s.mu.Unlock()
