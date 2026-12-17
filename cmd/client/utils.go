@@ -48,6 +48,11 @@ func processInput(text string) Msg {
 			Code: int(protocol.StatusGeneral),
 			Msg:  "\nwrong input format, exptected: key:value"}}
 	}
+	if len(before)+len(after) > protocol.MaxMessageSize {
+		return Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  "\nmessage size too big"}}
+	}
 	return Msg{Key: before, Value: after, Error: nil}
 }
 
@@ -85,7 +90,7 @@ func rawMode(ch chan Msg) {
 			}
 		}
 		keyLen := binary.LittleEndian.Uint32(size[:])
-		if keyLen > 1024 {
+		if keyLen > protocol.MaxMessageSize {
 			ch <- Msg{Key: "", Value: "",
 				Error: errors.New("size too big")}
 			return
@@ -102,7 +107,7 @@ func rawMode(ch chan Msg) {
 			return
 		}
 		valLen := binary.LittleEndian.Uint32(size[:])
-		if valLen > 1024-keyLen {
+		if valLen > protocol.MaxMessageSize-keyLen {
 			ch <- Msg{Key: "", Value: "",
 				Error: errors.New("message too long")}
 			return

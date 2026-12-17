@@ -7,8 +7,13 @@ import (
 	"io"
 )
 
-const MaxBodySize = 1024
-const HeaderSize = 9
+const (
+	MaxMessageSize = 1024
+	MaxNameSize    = 32
+	HeaderSize     = 9
+
+	MaxBodySize = 1 + 4 + 3*4 + 2*MaxNameSize + MaxMessageSize
+)
 
 type Reader struct {
 	Body []byte
