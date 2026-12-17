@@ -14,6 +14,11 @@ type DisconnectReq struct {
 	Base
 }
 
+type HeartbeatReq struct {
+	Client string
+	Base
+}
+
 type ListReq struct {
 	Base
 }
@@ -62,6 +67,7 @@ func (r CreateReq) Type() byte     { return TypeCreate }
 func (r CommitReq) Type() byte     { return TypeCommit }
 func (r ProduceReq) Type() byte    { return TypeProduce }
 func (r SubscribeReq) Type() byte  { return TypeSubscribe }
+func (r HeartbeatReq) Type() byte  { return TypeHeartbeat }
 func (r DisconnectReq) Type() byte { return TypeDisconnect }
 func (r CheckReq) Type() byte      { return TypeCheck }
 
@@ -73,5 +79,6 @@ const (
 	TypeProduce
 	TypeSubscribe
 	TypeDisconnect
+	TypeHeartbeat
 	TypeCheck
 )

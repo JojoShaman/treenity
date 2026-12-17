@@ -25,6 +25,22 @@ type Payload struct {
 	Message string
 }
 
+func heartbeat(fifo string, pid uint32, name string, stop <-chan struct{}) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			if b, err := protocol.DisconnectEncode(
+				protocol.TypeHeartbeat, pid, name); err == nil {
+				SendRequest(fifo, b)
+			}
+		case <-stop:
+			return
+		}
+	}
+}
+
 func processInput(text string) Msg {
 	before, after, sep := strings.Cut(text, ":")
 	if !sep {
@@ -274,6 +290,9 @@ func Consume(r io.Reader, fifo string, pid uint32, client string, raw bool) erro
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go waitResponse(r, msgCh)
+	stop := make(chan struct{})
+	defer close(stop)
+	go heartbeat(fifo, pid, client, stop)
 	for {
 		select {
 		case msg, ok := <-msgCh:
