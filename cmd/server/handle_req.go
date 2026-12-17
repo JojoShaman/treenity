@@ -65,6 +65,11 @@ func handleDisconnect(r protocol.DisconnectReq, s *Server) {
 
 func handleCreate(
 	r protocol.CreateReq, s *Server) {
+	if !protocol.ValidName(r.Topic) {
+		fmt.Fprintf(os.Stderr,
+			"invalid topic name: %q\n", r.Topic)
+		return
+	}
 	if err := CreateTopic(r, s); err != nil {
 		fmt.Fprintf(os.Stderr,
 			"create:%s\n", err)
@@ -136,6 +141,16 @@ func handleInfo(r protocol.InfoReq, s *Server) {
 }
 
 func handleSubscribe(r protocol.SubscribeReq, s *Server) {
+	if !protocol.ValidName(r.Name) {
+		fmt.Fprintf(os.Stderr,
+			"invalid client name: %q\n", r.Name)
+		return
+	}
+	if !protocol.ValidName(r.Topic) {
+		fmt.Fprintf(os.Stderr,
+			"invalid topic name: %q\n", r.Topic)
+		return
+	}
 	s.mu.Lock()
 	t, exists := s.topics[r.Topic]
 	if !exists {
