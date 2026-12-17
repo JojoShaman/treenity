@@ -40,6 +40,14 @@ func wake(c *Consumer) {
 func (t *Topic) run(s *Server) {
 	for req := range t.requests {
 		switch r := req.(type) {
+		case protocol.ProduceReq:
+			t.mu.Lock()
+			t.storage = append(t.storage,
+				Message{key: r.Key, value: r.Value})
+			t.mu.Unlock()
+			for _, c := range t.filter.Match(r.Key) {
+				wake(c)
+			}
 		case subscribeMsg:
 			t.filter.Insert(r.consumer.prefix, r.consumer)
 			go func() {
