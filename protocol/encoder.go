@@ -6,6 +6,21 @@ import (
 	"strconv"
 )
 
+func produceArgs(args []string) (bool, error) {
+	if len(args) < 4 {
+		return false, fmt.Errorf(
+			"missing arguments for produce;\n%s", Usage)
+	}
+	raw := false
+	for _, a := range args[4:] {
+		if a != "--raw" {
+			return false, fmt.Errorf("unknown option %s;\n%s", a, Usage)
+		}
+		raw = true
+	}
+	return raw, nil
+}
+
 func createEncode(rType byte, pid uint32, body string) []byte {
 	buff := make([]byte, 9+len(body))
 	buff[0] = rType
@@ -167,7 +182,12 @@ func Encode(args []string, pid uint32) Encoded {
 			TypeSubscribe, pid, args)
 		return Encoded{Req: r, Err: err, Raw: raw}
 	case "produce":
-		return Encoded{Req: nil, Err: nil, Raw: false}
+		raw, err := produceArgs(args)
+		if err != nil {
+			return Encoded{Err: err}
+		}
+		return Encoded{Req: createEncode(TypeCheck, pid, args[3]),
+			Raw: raw}
 	}
 	return Encoded{
 		Req: []byte{}, Err: fmt.Errorf("invalid request"),

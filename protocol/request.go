@@ -44,6 +44,11 @@ type SubscribeReq struct {
 	Base
 }
 
+type CheckReq struct {
+	Topic string
+	Base
+}
+
 type Request interface {
 	Type() byte
 	GetPID() uint32
@@ -58,6 +63,7 @@ func (r CommitReq) Type() byte     { return TypeCommit }
 func (r ProduceReq) Type() byte    { return TypeProduce }
 func (r SubscribeReq) Type() byte  { return TypeSubscribe }
 func (r DisconnectReq) Type() byte { return TypeDisconnect }
+func (r CheckReq) Type() byte      { return TypeCheck }
 
 const (
 	TypeInfo byte = iota + 1
@@ -67,4 +73,5 @@ const (
 	TypeProduce
 	TypeSubscribe
 	TypeDisconnect
+	TypeCheck
 )
