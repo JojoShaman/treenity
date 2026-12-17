@@ -7,8 +7,13 @@ import (
 	"io"
 )
 
-const MaxBodySize = 1024
-const HeaderSize = 9
+const (
+	MaxMessageSize = 1024
+	MaxNameSize    = 32
+	HeaderSize     = 9
+
+	MaxBodySize = 1 + 4 + 3*4 + 2*MaxNameSize + MaxMessageSize
+)
 
 type Reader struct {
 	Body []byte
@@ -87,4 +92,21 @@ func ReadResponse(r io.Reader) (Response, error) {
 		return Response{}, err
 	}
 	return Response{Status: header[0], Payload: message}, nil
+}
+
+func ValidName(s string) bool {
+	if len(s) < 1 || len(s) > MaxNameSize {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
