@@ -13,12 +13,36 @@ func HandleRequest(
 	switch r := req.(type) {
 	case protocol.CreateReq:
 		handleCreate(r, s)
+	case protocol.SubscribeReq:
+		handleSubscribe(r, s)
 	case protocol.ListReq:
 		handleList(r, s)
 	case protocol.InfoReq:
 		handleInfo(r, s)
+	case protocol.DisconnectReq:
+		handleDisconnect(r, s)
 	default:
 	}
+}
+
+func handleDisconnect(r protocol.DisconnectReq, s *Server) {
+	s.mu.Lock()
+	client := s.clients.Get(r.Client)
+	if client == nil {
+		s.mu.Unlock()
+		fmt.Fprintln(os.Stderr, "client not found")
+		return
+	}
+	client.Connected = false
+	t := s.topics[client.Topic]
+	consumer := client.Consumer
+	s.mu.Unlock()
+	if t == nil {
+		fmt.Fprintln(os.Stderr, "topic not found")
+		return
+	}
+	t.requests <- disconnectMsg{DisconnectReq: r, consumer: consumer}
+	fmt.Fprintf(os.Stderr, "%s disconnected\n", r.Client)
 }
 
 func handleCreate(
@@ -71,4 +95,59 @@ func handleInfo(r protocol.InfoReq, s *Server) {
 		return
 	}
 	Reply(r.PID, int(protocol.StatusOK), msg)
+}
+
+func handleSubscribe(r protocol.SubscribeReq, s *Server) {
+	s.mu.Lock()
+	t, exists := s.topics[r.Topic]
+	if !exists {
+		s.mu.Unlock()
+		Reply(r.PID, int(protocol.StatusClient), "topic: not found")
+		return
+	}
+	clientIPC := fmt.Sprintf("%s.%s", s.IPC, r.Name)
+	newConsumer := &Consumer{
+		name:   r.Name,
+		prefix: r.Prefix,
+		fifo:   clientIPC,
+		notify: make(chan struct{}, 1),
+		done:   make(chan struct{}, 1)}
+	client := s.clients.Get(r.Name)
+	if client == nil {
+		client = &ClientMeta{
+			Name:      r.Name,
+			Topic:     r.Topic,
+			Prefix:    r.Prefix,
+			IPC:       clientIPC,
+			Connected: true,
+			Consumer:  newConsumer}
+		if r.HassOffset {
+			client.Offset = r.Offset
+		}
+		s.clients.Insert(client)
+	} else {
+		if client.Connected {
+			s.mu.Unlock()
+			Reply(r.PID, int(protocol.StatusClient),
+				"client already connected")
+			return
+		}
+		offset := client.Offset
+		if r.HassOffset {
+			offset = r.Offset
+		} else if r.Topic != client.Topic {
+			offset = 0
+		}
+		client.Prefix = r.Prefix
+		client.Topic = r.Topic
+		client.Offset = offset
+		client.Connected = true
+		client.Consumer = newConsumer
+	}
+	topicName := client.Topic
+	s.mu.Unlock()
+	t.requests <- subscribeMsg{
+		SubscribeReq: r, client: client, consumer: newConsumer}
+	Reply(r.PID, int(protocol.StatusOK),
+		fmt.Sprintf("subscribed to %s", topicName))
 }
