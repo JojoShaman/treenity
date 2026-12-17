@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"treenity/protocol"
 )
 
@@ -78,6 +79,23 @@ func (t *Topic) nextMatch(from int, prefix string) (Message, int, bool) {
 	return Message{}, 0, false
 }
 
+func waitCommit(s *Server, client *ClientMeta, next int) {
+	deadline := time.After(5 * time.Second)
+	for {
+		s.mu.RLock()
+		committed := int(client.Offset)
+		s.mu.RUnlock()
+		if committed >= next {
+			return
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-deadline:
+			return
+		}
+	}
+}
+
 func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 	defer s.wg.Done()
 	f, err := os.OpenFile(c.fifo, os.O_RDWR, 0666)
@@ -110,6 +128,7 @@ func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 			return nil
 		case <-s.quit:
 			flush()
+			waitCommit(s, client, next)
 			sendShutdown(f)
 			return nil
 		}

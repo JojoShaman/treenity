@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 	"treenity/protocol"
 )
 
@@ -102,9 +103,23 @@ func run() error {
 	return listen(reqCh, &server)
 }
 
-func shutdown(s *Server) {
+func shutdown(ch chan protocol.Request, s *Server) {
 	close(s.quit)
-	s.wg.Wait()
+	done := make(chan struct{})
+	go func() { s.wg.Wait(); close(done) }()
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case req := <-ch:
+			if r, ok := req.(protocol.CommitReq); ok {
+				handleCommit(r, s)
+			}
+		case <-done:
+			return
+		case <-timeout:
+			return
+		}
+	}
 }
 
 func listen(ch chan protocol.Request, s *Server) error {
@@ -115,7 +130,7 @@ func listen(ch chan protocol.Request, s *Server) error {
 		case req := <-ch:
 			HandleRequest(req, s)
 		case <-sigCh:
-			shutdown(s)
+			shutdown(ch, s)
 			return nil
 		}
 	}
