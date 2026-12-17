@@ -282,6 +282,9 @@ func Consume(r io.Reader, fifo string, pid uint32, client string, raw bool) erro
 					Code: int(protocol.StatusIPC),
 					Msg:  "\nserver not responding"}
 			}
+			if msg.Status == protocol.StatusShutdown {
+				return nil
+			}
 			decoded, err := decodeMessage(msg.Payload)
 			if err != nil {
 				return err

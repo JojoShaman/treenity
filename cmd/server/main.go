@@ -2,13 +2,13 @@ package main
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 	"treenity/protocol"
 )
 
@@ -30,6 +30,8 @@ type Server struct {
 	clients *Hashtable
 	IPC     string
 	mu      sync.RWMutex
+	quit    chan struct{}
+	wg      sync.WaitGroup
 }
 
 type Message struct {
@@ -83,7 +85,8 @@ func waitRequest(ch chan protocol.Request, f io.Reader) {
 func run() error {
 	server := Server{
 		topics:  make(map[string]*Topic),
-		clients: NewHashtable()}
+		clients: NewHashtable(),
+		quit:    make(chan struct{})}
 	server.IPC = fmt.Sprintf(
 		"%s%d", ServerFifoPath, uint32(os.Getpid()))
 	os.Remove(server.IPC)
@@ -100,6 +103,29 @@ func run() error {
 	return listen(reqCh, &server)
 }
 
+func shutdown(ch chan protocol.Request, s *Server) {
+	close(s.quit)
+	done := make(chan struct{})
+	go func() { s.wg.Wait(); close(done) }()
+	timeout := time.After(5 * time.Second)
+loop:
+	for {
+		select {
+		case req := <-ch:
+			if r, ok := req.(protocol.CommitReq); ok {
+				handleCommit(r, s)
+			}
+		case <-done:
+			break loop
+		case <-timeout:
+			break loop
+		}
+	}
+	s.mu.RLock()
+	s.clients.Each(func(c *ClientMeta) { os.Remove(c.IPC) })
+	s.mu.RUnlock()
+}
+
 func listen(ch chan protocol.Request, s *Server) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
@@ -108,7 +134,8 @@ func listen(ch chan protocol.Request, s *Server) error {
 		case req := <-ch:
 			HandleRequest(req, s)
 		case <-sigCh:
-			return errors.New("\nserver stopped safely")
+			shutdown(ch, s)
+			return nil
 		}
 	}
 }
