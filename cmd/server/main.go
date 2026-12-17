@@ -123,7 +123,10 @@ func run() error {
 		"%s%d", ServerFifoPath, uint32(os.Getpid()))
 	os.Remove(server.IPC)
 	defer os.Remove(server.IPC)
-	syscall.Mkfifo(server.IPC, 0666)
+	err := syscall.Mkfifo(server.IPC, 0666)
+	if err != nil {
+		return err
+	}
 	fmt.Println(server.IPC)
 	reqCh := make(chan protocol.Request, 1)
 	if f, err := os.OpenFile(server.IPC, os.O_RDWR, 0); err != nil {

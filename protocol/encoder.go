@@ -11,6 +11,10 @@ func produceArgs(args []string) (bool, error) {
 		return false, fmt.Errorf(
 			"missing arguments for produce;\n%s", Usage)
 	}
+	if !ValidName(args[3]) {
+		return false, fmt.Errorf(
+			"invalid topic name: %q", args[3])
+	}
 	raw := false
 	for _, a := range args[4:] {
 		if a != "--raw" {
@@ -44,6 +48,10 @@ func infoEncode(rType byte, pid uint32, args []string) ([]byte, error) {
 			"missing arguments for info;\n%s", Usage)
 	}
 	subName := args[3]
+	if !ValidName(subName) {
+		return nil, fmt.Errorf(
+			"invalid client name: %q", subName)
+	}
 	buff := make([]byte, 9+len(subName))
 	buff[0] = rType
 	binary.LittleEndian.PutUint32(buff[1:5], pid)
@@ -80,6 +88,14 @@ func subscribeEncode(
 			"missing arguments for subscribe;\n%s", Usage)
 	}
 	topic, name := args[3], args[4]
+	if !ValidName(topic) {
+		return nil, false, fmt.Errorf(
+			"invalid topic name: %q", topic)
+	}
+	if !ValidName(name) {
+		return nil, false, fmt.Errorf(
+			"invalid client name: %q", name)
+	}
 	var prefix string
 	var offset uint32
 	var hasOffset, raw bool
@@ -168,6 +184,10 @@ func Encode(args []string, pid uint32) Encoded {
 				Err: fmt.Errorf(
 					"missing arguments for create;\n%s", Usage),
 				Raw: false}
+		}
+		if !ValidName(args[3]) {
+			return Encoded{Err: fmt.Errorf(
+				"invalid topic name: %q", args[3])}
 		}
 		return Encoded{Req: createEncode(
 			TypeCreate, pid, args[3]), Err: nil, Raw: false}
