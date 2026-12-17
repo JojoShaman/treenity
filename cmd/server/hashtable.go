@@ -20,6 +20,14 @@ type Hashtable struct {
 	count int
 }
 
+func (h *Hashtable) Each(fn func(*ClientMeta)) {
+	for _, b := range h.Table {
+		for n := b.head; n != nil; n = n.next {
+			fn(n.value)
+		}
+	}
+}
+
 func (h *Hashtable) Insert(meta *ClientMeta) {
 	count := float32(h.count)
 	size := float32(len(h.Table))

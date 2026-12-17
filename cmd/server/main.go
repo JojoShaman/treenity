@@ -108,6 +108,7 @@ func shutdown(ch chan protocol.Request, s *Server) {
 	done := make(chan struct{})
 	go func() { s.wg.Wait(); close(done) }()
 	timeout := time.After(5 * time.Second)
+loop:
 	for {
 		select {
 		case req := <-ch:
@@ -115,11 +116,14 @@ func shutdown(ch chan protocol.Request, s *Server) {
 				handleCommit(r, s)
 			}
 		case <-done:
-			return
+			break loop
 		case <-timeout:
-			return
+			break loop
 		}
 	}
+	s.mu.RLock()
+	s.clients.Each(func(c *ClientMeta) { os.Remove(c.IPC) })
+	s.mu.RUnlock()
 }
 
 func listen(ch chan protocol.Request, s *Server) error {
