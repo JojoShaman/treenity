@@ -1,0 +1,106 @@
+package main
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"treenity/protocol"
+)
+
+func main() {
+	err := run()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+const ServerFifoPath = "/tmp/treenity.server."
+const ReplyFifoPath = "/tmp/treenity.reply."
+
+type Server struct {
+	topics  map[string]*Topic
+	t_list  []string
+	clients *Hashtable
+	IPC     string
+	mu      sync.RWMutex
+}
+
+type Message struct {
+	key   string
+	value string
+}
+
+type ClientInfo struct {
+	Client string `json:"client"`
+	Topic  string `json:"topic"`
+	Offset uint32 `json:"offset"`
+	Prefix string `json:"prefix"`
+	IPC    string `json:"ipc"`
+}
+
+func Reply(pid uint32, status int, message string) error {
+	clientPath := fmt.Sprintf("%s%d", ReplyFifoPath, pid)
+	f, err := os.OpenFile(clientPath, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	message += "\n"
+	buff := make([]byte, 5+len(message))
+	buff[0] = byte(status)
+	binary.LittleEndian.PutUint32(buff[1:5], uint32(len(message)))
+	copy(buff[5:], []byte(message))
+	f.Write(buff)
+	f.Close()
+	return nil
+}
+
+func waitRequest(ch chan protocol.Request, f io.Reader) {
+	for {
+		req, err := protocol.ReadRequest(f)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			continue
+		}
+		ch <- req
+	}
+}
+
+func run() error {
+	server := Server{
+		topics:  make(map[string]*Topic),
+		clients: NewHashtable()}
+	server.IPC = fmt.Sprintf(
+		"%s%d", ServerFifoPath, uint32(os.Getpid()))
+	os.Remove(server.IPC)
+	defer os.Remove(server.IPC)
+	syscall.Mkfifo(server.IPC, 0666)
+	fmt.Println(server.IPC)
+	reqCh := make(chan protocol.Request, 1)
+	if f, err := os.OpenFile(server.IPC, os.O_RDWR, 0); err != nil {
+		return err
+	} else {
+		defer f.Close()
+		go waitRequest(reqCh, f)
+	}
+	return listen(reqCh, &server)
+}
+
+func listen(ch chan protocol.Request, s *Server) error {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	for {
+		select {
+		case req := <-ch:
+			HandleRequest(req, s)
+		case <-sigCh:
+			return errors.New("\nserver stopped safely")
+		}
+	}
+}
