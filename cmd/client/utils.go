@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +25,134 @@ type Payload struct {
 	Message string
 }
 
-func WaitReply(r io.Reader) error {
+func processInput(text string) Msg {
+	before, after, sep := strings.Cut(text, ":")
+	if !sep {
+		return Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  "\nwrong input format, exptected: key:value"}}
+	}
+	return Msg{Key: before, Value: after, Error: nil}
+}
+
+func textMode(ch chan Msg) {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		if m := processInput(scanner.Text()); m.Error != nil {
+			ch <- m
+			return
+		} else {
+			ch <- m
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		ch <- Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  err.Error()}}
+	}
+	close(ch)
+}
+
+func rawMode(ch chan Msg) {
+	defer close(ch)
+	in := bufio.NewReader(os.Stdin)
+
+	for {
+		var size [4]byte
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			if err == io.EOF {
+				return
+			} else {
+				ch <- Msg{Key: "", Value: "",
+					Error: errors.New("partial record at EOF")}
+				return
+			}
+		}
+		keyLen := binary.LittleEndian.Uint32(size[:])
+		if keyLen > 1024 {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("size too big")}
+			return
+		}
+		key := make([]byte, keyLen)
+		if _, err := io.ReadFull(in, key); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		valLen := binary.LittleEndian.Uint32(size[:])
+		if valLen > 1024-keyLen {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("message too long")}
+			return
+		}
+		value := make([]byte, valLen)
+		if _, err := io.ReadFull(in, value); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		ch <- Msg{Key: string(key), Value: string(value), Error: nil}
+	}
+}
+
+func scanner(ch chan Msg, raw bool) {
+	if raw == true {
+		rawMode(ch)
+	} else {
+		textMode(ch)
+	}
+}
+
+func Produce(fifo string, pid uint32, topic string, raw bool) error {
+	if topic == "" {
+		return &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  "no topic was given"}
+	}
+	produceCh := make(chan Msg, 1)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go scanner(produceCh, raw)
+	for {
+		select {
+		case publish, ok := <-produceCh:
+			if !ok {
+				return nil
+			}
+			if publish.Error != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  publish.Error.Error()}
+			}
+			if message, err := protocol.ProduceEncode(
+				protocol.TypeProduce,
+				pid, topic,
+				publish.Key,
+				publish.Value); err != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  err.Error()}
+			} else {
+				if err := SendRequest(fifo, message); err != nil {
+					return err
+				}
+			}
+
+		case <-sigCh:
+			return &protocol.ExitError{
+				Code: int(protocol.StatusOK),
+				Msg:  "\ninterrupted"}
+		}
+	}
+}
+
+func WaitReply(r io.Reader, show bool) error {
 	repCh := make(chan protocol.Response, 1)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
@@ -45,7 +174,9 @@ func WaitReply(r io.Reader) error {
 				Code: int(rep.Status),
 				Msg:  string(rep.Payload)}
 		}
-		fmt.Print(string(rep.Payload))
+		if show {
+			fmt.Print(string(rep.Payload))
+		}
 		return nil
 	case <-sigCh:
 		return &protocol.ExitError{

@@ -13,6 +13,8 @@ func HandleRequest(
 	switch r := req.(type) {
 	case protocol.CreateReq:
 		handleCreate(r, s)
+	case protocol.ProduceReq:
+		handleProduce(r, s)
 	case protocol.SubscribeReq:
 		handleSubscribe(r, s)
 	case protocol.ListReq:
@@ -21,8 +23,21 @@ func HandleRequest(
 		handleInfo(r, s)
 	case protocol.DisconnectReq:
 		handleDisconnect(r, s)
+	case protocol.CheckReq:
+		handleCheck(r, s)
 	default:
 	}
+}
+
+func handleCheck(r protocol.CheckReq, s *Server) {
+	s.mu.RLock()
+	_, exists := s.topics[r.Topic]
+	s.mu.RUnlock()
+	if !exists {
+		Reply(r.PID, int(protocol.StatusClient), "topic not found")
+		return
+	}
+	Reply(r.PID, int(protocol.StatusOK), "")
 }
 
 func handleDisconnect(r protocol.DisconnectReq, s *Server) {
@@ -51,6 +66,20 @@ func handleCreate(
 		fmt.Fprintf(os.Stderr,
 			"create:%s\n", err)
 	}
+}
+
+func handleProduce(
+	r protocol.ProduceReq, s *Server) {
+	s.mu.Lock()
+	t, exists := s.topics[r.Topic]
+	s.mu.Unlock()
+	if !exists {
+		Reply(r.PID,
+			int(protocol.StatusClient),
+			"produce: topic not found")
+		return
+	}
+	t.requests <- r
 }
 
 func handleList(r protocol.ListReq, s *Server) {

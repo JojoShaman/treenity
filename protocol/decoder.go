@@ -79,6 +79,9 @@ func Decode(header, body []byte) (Request, error) {
 		return DisconnectReq{
 			Client: string(body),
 			Base:   Base{PID: pid}}, nil
+	case TypeCheck:
+		return CheckReq{Topic: string(body),
+			Base: Base{PID: pid}}, nil
 	}
 	return nil, fmt.Errorf("unknown request type: %d", h)
 }
