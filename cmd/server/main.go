@@ -37,6 +37,14 @@ type Message struct {
 	value string
 }
 
+type ClientInfo struct {
+	Client string `json:"client"`
+	Topic  string `json:"topic"`
+	Offset uint32 `json:"offset"`
+	Prefix string `json:"prefix"`
+	IPC    string `json:"ipc"`
+}
+
 func Reply(pid uint32, status int, message string) error {
 	clientPath := fmt.Sprintf("%s%d", ReplyFifoPath, pid)
 	f, err := os.OpenFile(clientPath, os.O_WRONLY|syscall.O_NONBLOCK, 0)
