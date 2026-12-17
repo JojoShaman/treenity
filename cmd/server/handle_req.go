@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 	"treenity/protocol"
 )
 
@@ -151,6 +152,7 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 			Prefix:    r.Prefix,
 			IPC:       clientIPC,
 			Connected: true,
+			LastSeen:  time.Now(),
 			Consumer:  newConsumer}
 		if r.HassOffset {
 			client.Offset = r.Offset
@@ -173,6 +175,7 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 		client.Topic = r.Topic
 		client.Offset = offset
 		client.Connected = true
+		client.LastSeen = time.Now()
 		client.Consumer = newConsumer
 	}
 	topicName := client.Topic
@@ -208,6 +211,7 @@ func handleCommit(r protocol.CommitReq, s *Server) {
 		client.Offset = r.Offset
 	}
 	offset := client.Offset
+	client.LastSeen = time.Now()
 	s.mu.Unlock()
 
 	if offset < storageLength {

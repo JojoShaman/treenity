@@ -55,6 +55,38 @@ type ClientInfo struct {
 	IPC    string `json:"ipc"`
 }
 
+type deadClient struct {
+	consumer *Consumer
+	client   *ClientMeta
+	topic    *Topic
+}
+
+func watchClients(s *Server) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			var dead []deadClient
+			s.mu.RLock()
+			s.clients.Each(func(c *ClientMeta) {
+				if c.Connected && time.Since(c.LastSeen) > 3*time.Second {
+					dead = append(dead,
+						deadClient{c.Consumer, c, s.topics[c.Topic]})
+				}
+			})
+			s.mu.RUnlock()
+			for _, d := range dead {
+				if d.topic != nil {
+					dropClient(d.consumer, d.client, d.topic, s)
+				}
+			}
+		case <-s.quit:
+			return
+		}
+	}
+}
+
 func Reply(pid uint32, status int, message string) error {
 	clientPath := fmt.Sprintf("%s%d", ReplyFifoPath, pid)
 	f, err := os.OpenFile(clientPath, os.O_WRONLY|syscall.O_NONBLOCK, 0)
@@ -100,6 +132,7 @@ func run() error {
 		defer f.Close()
 		go waitRequest(reqCh, f)
 	}
+	go watchClients(&server)
 	return listen(reqCh, &server)
 }
 
