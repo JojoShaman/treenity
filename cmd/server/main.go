@@ -37,6 +37,14 @@ type Message struct {
 	value string
 }
 
+type Consumer struct {
+	name   string
+	prefix string
+	fifo   string
+	notify chan struct{}
+	done   chan struct{}
+}
+
 type ClientInfo struct {
 	Client string `json:"client"`
 	Topic  string `json:"topic"`

@@ -12,6 +12,7 @@ type ClientMeta struct {
 	Prefix    string
 	IPC       string
 	Connected bool
+	Consumer  *Consumer
 }
 
 type Hashtable struct {
