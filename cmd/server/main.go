@@ -32,6 +32,11 @@ type Server struct {
 	mu      sync.RWMutex
 }
 
+type Message struct {
+	key   string
+	value string
+}
+
 func Reply(pid uint32, status int, message string) error {
 	clientPath := fmt.Sprintf("%s%d", ReplyFifoPath, pid)
 	f, err := os.OpenFile(clientPath, os.O_WRONLY|syscall.O_NONBLOCK, 0)
