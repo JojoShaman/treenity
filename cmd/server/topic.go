@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"treenity/protocol"
 )
@@ -68,6 +69,20 @@ func (t *Topic) run(s *Server) {
 	}
 }
 
+func dropClient(c *Consumer, client *ClientMeta, t *Topic, s *Server) {
+	s.mu.Lock()
+	mine := client.Consumer == c && client.Connected
+	if mine {
+		client.Connected = false
+	}
+	s.mu.Unlock()
+	if !mine {
+		return
+	}
+	t.requests <- disconnectMsg{consumer: c}
+	os.Remove(c.fifo)
+}
+
 func (t *Topic) nextMatch(from int, prefix string) (Message, int, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -98,13 +113,14 @@ func waitCommit(s *Server, client *ClientMeta, next int) {
 
 func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 	defer s.wg.Done()
-	f, err := os.OpenFile(c.fifo, os.O_RDWR, 0666)
+	f, err := os.OpenFile(c.fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0666)
 	if err != nil {
+		dropClient(c, client, t, s)
 		return err
 	}
 	defer f.Close()
 	next := 0
-	flush := func() {
+	flush := func() error {
 		for {
 			s.mu.RLock()
 			start := int(client.Offset)
@@ -114,20 +130,32 @@ func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 			}
 			m, i, found := t.nextMatch(start, c.prefix)
 			if !found {
-				return
+				return nil
 			}
-			sendMessage(m.key, m.value, f, uint32(i))
+			if err := sendMessage(m.key, m.value, f, uint32(i)); err != nil {
+				return err
+			}
 			next = i + 1
 		}
+	}
+	fail := func(err error) error {
+		if errors.Is(err, syscall.EPIPE) {
+			dropClient(c, client, t, s)
+		}
+		return fmt.Errorf("%s: connection lost: %w", client.Name, err)
 	}
 	for {
 		select {
 		case <-c.notify:
-			flush()
+			if err := flush(); err != nil {
+				return fail(err)
+			}
 		case <-c.done:
 			return nil
 		case <-s.quit:
-			flush()
+			if err := flush(); err != nil {
+				return fail(err)
+			}
 			waitCommit(s, client, next)
 			sendShutdown(f)
 			return nil
@@ -135,7 +163,7 @@ func deliver(c *Consumer, client *ClientMeta, t *Topic, s *Server) error {
 	}
 }
 
-func sendMessage(key string, value string, f *os.File, offset uint32) {
+func sendMessage(key string, value string, f *os.File, offset uint32) error {
 	keyLen := len(key)
 	valLen := len(value)
 	p_len := keyLen + valLen + 4*3
@@ -154,9 +182,8 @@ func sendMessage(key string, value string, f *os.File, offset uint32) {
 	binary.LittleEndian.PutUint32(buff[pos:], uint32(valLen))
 	pos += 4
 	copy(buff[pos:], []byte(value))
-	if _, err := f.Write(buff); err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-	}
+	_, err := f.Write(buff)
+	return err
 }
 
 func sendShutdown(f *os.File) {

@@ -75,6 +75,10 @@ func Decode(header, body []byte) (Request, error) {
 	case TypeList:
 		return ListReq{
 			Base: Base{PID: pid}}, nil
+	case TypeHeartbeat:
+		return HeartbeatReq{
+			Client: string(body),
+			Base:   Base{PID: pid}}, nil
 	case TypeDisconnect:
 		return DisconnectReq{
 			Client: string(body),

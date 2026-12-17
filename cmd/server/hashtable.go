@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 type ClientMeta struct {
@@ -12,6 +13,7 @@ type ClientMeta struct {
 	Prefix    string
 	IPC       string
 	Connected bool
+	LastSeen  time.Time
 	Consumer  *Consumer
 }
 
