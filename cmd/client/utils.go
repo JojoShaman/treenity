@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -52,7 +53,63 @@ func textMode(ch chan Msg) {
 	close(ch)
 }
 
-func Produce(fifo string, pid uint32, topic string) error {
+func rawMode(ch chan Msg) {
+	defer close(ch)
+	in := bufio.NewReader(os.Stdin)
+
+	for {
+		var size [4]byte
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			if err == io.EOF {
+				return
+			} else {
+				ch <- Msg{Key: "", Value: "",
+					Error: errors.New("partial record at EOF")}
+				return
+			}
+		}
+		keyLen := binary.LittleEndian.Uint32(size[:])
+		if keyLen > 1024 {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("size too big")}
+			return
+		}
+		key := make([]byte, keyLen)
+		if _, err := io.ReadFull(in, key); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		valLen := binary.LittleEndian.Uint32(size[:])
+		if valLen > 1024-keyLen {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("message too long")}
+			return
+		}
+		value := make([]byte, valLen)
+		if _, err := io.ReadFull(in, value); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		ch <- Msg{Key: string(key), Value: string(value), Error: nil}
+	}
+}
+
+func scanner(ch chan Msg, raw bool) {
+	if raw == true {
+		rawMode(ch)
+	} else {
+		textMode(ch)
+	}
+}
+
+func Produce(fifo string, pid uint32, topic string, raw bool) error {
 	if topic == "" {
 		return &protocol.ExitError{
 			Code: int(protocol.StatusGeneral),
@@ -61,7 +118,7 @@ func Produce(fifo string, pid uint32, topic string) error {
 	produceCh := make(chan Msg, 1)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go textMode(produceCh)
+	go scanner(produceCh, raw)
 	for {
 		select {
 		case publish, ok := <-produceCh:
