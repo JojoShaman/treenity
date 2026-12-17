@@ -93,3 +93,20 @@ func ReadResponse(r io.Reader) (Response, error) {
 	}
 	return Response{Status: header[0], Payload: message}, nil
 }
+
+func ValidName(s string) bool {
+	if len(s) < 1 || len(s) > MaxNameSize {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
