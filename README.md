@@ -74,4 +74,5 @@ graph TD
     Info -->|"reads client metadata"| HT
 
     Topic -.->|"reply: topic list, OK or topic not found"| ReplyFifo
-    HT -.->|"reply: info JSON"| ReplyFifo```
+    HT -.->|"reply: info JSON"| ReplyFifo
+```
