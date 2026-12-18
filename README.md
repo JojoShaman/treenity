@@ -92,13 +92,8 @@ Limits: a key and its value together are at most 1024 bytes. Topic and client na
 An AI assistant (Claude) was used as a pair-programming and learning tool, not as a replacement for understanding:
 
 - Explaining Go concepts (channel semantics, `select`, `sync.RWMutex`, `errors.As`, `signal.Notify`, the race detector) and FIFO behaviour (`O_NONBLOCK`, `EPIPE`, blocking opens).
-- Helping to debug (nil channels, protocol desynchronisation, blocking `open` calls on FIFOs).
-- Reviewing the code and listing the points to fix (concurrency, conformity with the subject, cleanup).
-- Helping with the heartbeat design and the graceful shutdown sequence.
 - Drafting the unit tests of the prefix filter and of the `info` output, which we then reviewed, ran with `-race` and adapted.
 - Drafting this README, the Makefile and the Git workflow, which we checked against the subject.
-
-Every part was read, tested and discussed between us before being kept.
 
 ## Architecture
 
